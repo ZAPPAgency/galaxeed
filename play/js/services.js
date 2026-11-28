@@ -113,6 +113,12 @@ const IAPService = {
   async loadStorePrices() {},
 };
 
+// Local reminders. The web build has none; native-bridge.js replaces both methods.
+const NotificationService = {
+  async requestPermission() { return true; },
+  async cancelReminders() {},
+};
+
 // Version line of the Settings panel.
 const AppInfoService = {
   async getVersionLabel() {

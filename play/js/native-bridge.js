@@ -126,8 +126,6 @@ async function bootNative() {
     await adsReady;
     try { await AdMob.requestTrackingAuthorization(); } catch (e) { console.warn("ATT request failed", e); }
   };
-  // Players past the tutorial (endTutorial in ui.js asks the others).
-  if (Game.state.tutorialSeen) AdService.requestTracking();
 
   AdService.showRewarded = async function (_placementId) {
     if (!(await adsReady)) return false;
@@ -219,11 +217,38 @@ async function bootNative() {
   };
   IAPService.loadStorePrices();
 
-  // ---- Local notifications: "come back" reminder scheduled on background ----
-  try { await LocalNotifications.requestPermissions(); } catch (e) { /* user may decline */ }
+  // ---- Local notifications: "come back" reminders, scheduled when the app is hidden ----
+  // The permission is asked once at launch, then from the Settings toggle. Its state is
+  // cached because the app may be suspended before an async check on hide completes.
+  const REMINDER_IDS = [{ id: 1001 }, { id: 1002 }];
+  let remindersAllowed = false;
+  let notificationsUndecided = false;
+  try {
+    const { display } = await LocalNotifications.checkPermissions();
+    remindersAllowed = display === "granted";
+    notificationsUndecided = display.startsWith("prompt"); // "prompt" or "prompt-with-rationale"
+  } catch (e) { /* plugin unavailable */ }
+  NotificationService.requestPermission = async function () {
+    try { remindersAllowed = (await LocalNotifications.requestPermissions()).display === "granted"; }
+    catch (e) { console.warn("Notification permission failed", e); }
+    return remindersAllowed;
+  };
+  NotificationService.cancelReminders = async function () {
+    try { await LocalNotifications.cancel({ notifications: REMINDER_IDS }); } catch (e) { /* none scheduled */ }
+  };
+
+  // Launch prompts one after the other: consent form, notifications (until answered once),
+  // then ATT for players past the tutorial (endTutorial in ui.js asks the others).
+  // iOS shows nothing for an ATT request made while another system prompt is open.
+  adsReady.then(async () => {
+    if (notificationsUndecided && Game.state.settings.notifications) await NotificationService.requestPermission();
+    if (Game.state.tutorialSeen) AdService.requestTracking();
+  });
+
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "hidden") return;
-    LocalNotifications.cancel({ notifications: [{ id: 1001 }, { id: 1002 }] }).catch(() => {});
+    // Back in the game, or about to reschedule: drop the pending reminders either way.
+    NotificationService.cancelReminders();
+    if (document.visibilityState !== "hidden" || !remindersAllowed || !Game.state.settings.notifications) return;
     // Inexact alarms: with an exact one, Android 12+ opens the "Alarms & reminders"
     // settings every time the app is hidden. A reminder hours later needs no exact minute.
     LocalNotifications.schedule({
@@ -231,15 +256,15 @@ async function bootNative() {
         {
           id: 1001,
           title: "Galaxeed",
-          body: "Vos planètes ont produit du Stardust, venez récupérer !",
-          schedule: { at: new Date(Date.now() + 4 * 3600 * 1000) },
+          body: "Tes astres ont produit du Stardust, viens le récupérer !",
+          schedule: { at: new Date(Date.now() + REMINDER_STARDUST_DELAY_MS) },
           isExactNotification: false,
         },
         {
           id: 1002,
           title: "Galaxeed",
-          body: "Ne perdez pas votre série de connexion quotidienne !",
-          schedule: { at: new Date(Date.now() + 20 * 3600 * 1000) },
+          body: "Ne perds pas ta série de connexion quotidienne !",
+          schedule: { at: new Date(Date.now() + REMINDER_STREAK_DELAY_MS) },
           isExactNotification: false,
         },
       ],
