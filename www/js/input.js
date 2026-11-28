@@ -572,6 +572,14 @@ function onBigBangConfirm() {
   maybeOpenGodRevealModal(); // e.g. Thanatos, unlocked inside performBigBang
 }
 
+// First Big Bang: the moment "come back" reminders make sense, asked once the summary is
+// closed so the OS prompt does not cover it. iOS and Android show their prompt only once.
+function maybeAskNotificationPermission() {
+  const state = Game.state;
+  if (state.lifetime.bigBangCount !== 1 || !state.settings.notifications) return;
+  NotificationService.requestPermission();
+}
+
 function onRestartConfirm() {
   const state = Game.state;
   // Easter egg "Le Renoncement": restart while Big Bang is available. Check before the reset.
@@ -1397,7 +1405,10 @@ function wireEvents() {
   $("saveCodeCancel").addEventListener("click", closeSaveCodeModal);
   $("saveCodeAction").addEventListener("click", onSaveCodeAction);
 
-  $("bbSummaryClose").addEventListener("click", closeBigBangSummaryModal);
+  $("bbSummaryClose").addEventListener("click", () => {
+    closeBigBangSummaryModal();
+    maybeAskNotificationPermission();
+  });
 
   $("removeAdsPromptLater").addEventListener(
     "click",

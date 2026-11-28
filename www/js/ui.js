@@ -1301,6 +1301,19 @@ function openAutoClickerEndedModal() {
   $("autoClickerEndedModal").classList.remove("hidden");
 }
 
+// Turning reminders on asks for the OS permission; if it is refused, the toggle goes back off.
+async function onNotificationsToggled(enabled) {
+  if (!enabled) {
+    NotificationService.cancelReminders();
+    return;
+  }
+  if (await NotificationService.requestPermission()) return;
+  Game.state.settings.notifications = false;
+  saveState(Game.state);
+  if (currentPanel === "settings") renderSettingsPanel();
+  toast("Autorise les notifications de Galaxeed dans les réglages du téléphone.");
+}
+
 function renderSettingsPanel() {
   const state = Game.state;
   dom.panelBody.innerHTML = "";
@@ -1313,6 +1326,7 @@ function renderSettingsPanel() {
       state.settings[key] = !state.settings[key];
       Game.settings = state.settings;
       if (key === "music") MusicService.setEnabled(state.settings.music);
+      if (key === "notifications") onNotificationsToggled(state.settings.notifications);
       saveState(state);
       renderSettingsPanel();
     });

@@ -18,6 +18,9 @@ const MANUAL_TAP_RATE_WINDOW_MS = 3000;
 const DRAG_THRESHOLD = 10;
 const BASE_OFFLINE_CAP_H = 8;
 const MAX_OFFLINE_CAP_H = 24;
+// "Come back" reminders, counted from the moment the app goes to the background (native-bridge.js).
+const REMINDER_STARDUST_DELAY_MS = 4 * 60 * 60 * 1000;
+const REMINDER_STREAK_DELAY_MS = 20 * 60 * 60 * 1000;
 // Frequent on purpose: helps with unlock costs that grow fast late in a run.
 const UNLOCK_CELL_AD_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 // "+20 Gems": first claim of the day is free, then GEMS_AD_STREAK_SIZE ads in a row,
