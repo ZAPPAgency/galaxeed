@@ -10,6 +10,8 @@ const config: CapacitorConfig = {
   webDir: "dist-www",
   ios: {
     contentInset: "always",
+    // Fills the safe-area strips left by contentInset (home indicator), gray by default.
+    backgroundColor: "#05040d",
   },
   plugins: {
     SplashScreen: {
