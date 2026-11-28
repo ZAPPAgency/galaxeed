@@ -19,7 +19,7 @@ import { Preferences } from "@capacitor/preferences";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
-import { AdMob } from "@capacitor-community/admob";
+import { AdMob, AdmobConsentStatus, AdmobConsentDebugGeography } from "@capacitor-community/admob";
 import { Purchases, LOG_LEVEL } from "@revenuecat/purchases-capacitor";
 
 if (!Capacitor || !Capacitor.isNativePlatform || !Capacitor.isNativePlatform()) {
@@ -66,6 +66,8 @@ async function bootNative() {
   };
 
   await bootGameFromNativeSave();
+  // Native shop: only products with a store price are sold, filled by loadStorePrices() below.
+  Game.storePrices = {};
 
   // ---- Status bar / splash ----
   try {
@@ -89,11 +91,46 @@ async function bootNative() {
   const AD_UNITS = isIos
     ? { rewarded: env.VITE_ADMOB_REWARDED_IOS, interstitial: env.VITE_ADMOB_INTERSTITIAL_IOS }
     : { rewarded: env.VITE_ADMOB_REWARDED_ANDROID, interstitial: env.VITE_ADMOB_INTERSTITIAL_ANDROID };
-  try {
-    await AdMob.initialize({ requestTrackingAuthorization: false, initializeForTesting: env.VITE_ADS_TESTING === "true" });
-  } catch (e) { console.warn("AdMob init failed", e); }
+  const adsTesting = env.VITE_ADS_TESTING === "true";
+
+  // Google's UMP consent (EEA, UK, Switzerland) comes before any ad request, then the
+  // SDK starts. It runs in the background: the game stays playable behind the form.
+  // debugGeography only applies on simulators and registered test devices.
+  let privacyOptionsRequired = false;
+  const adsReady = (async () => {
+    try {
+      let consent = await AdMob.requestConsentInfo(adsTesting ? { debugGeography: AdmobConsentDebugGeography.EEA } : {});
+      if (consent.isConsentFormAvailable && consent.status === AdmobConsentStatus.REQUIRED) {
+        consent = await AdMob.showConsentForm();
+      }
+      // The plugin does not export its PrivacyOptionsRequirementStatus enum; its values are strings.
+      privacyOptionsRequired = consent.privacyOptionsRequirementStatus === "REQUIRED";
+      if (!consent.canRequestAds) return false;
+      // ATT is asked separately, after the tutorial (requestTracking below).
+      await AdMob.initialize({ requestTrackingAuthorization: false, initializeForTesting: adsTesting });
+      return true;
+    } catch (e) {
+      console.warn("Ad consent or AdMob init failed", e);
+      return false;
+    }
+  })();
+
+  AdService.hasPrivacyOptions = () => privacyOptionsRequired;
+  AdService.showPrivacyOptions = async function () {
+    try { await AdMob.showPrivacyOptionsForm(); } catch (e) { console.warn("Privacy options form failed", e); }
+  };
+  // App Tracking Transparency, once the consent form is closed. iOS shows the prompt
+  // only while the status is undetermined, so repeated calls are harmless.
+  AdService.requestTracking = async function () {
+    if (!isIos) return;
+    await adsReady;
+    try { await AdMob.requestTrackingAuthorization(); } catch (e) { console.warn("ATT request failed", e); }
+  };
+  // Players past the tutorial (endTutorial in ui.js asks the others).
+  if (Game.state.tutorialSeen) AdService.requestTracking();
 
   AdService.showRewarded = async function (_placementId) {
+    if (!(await adsReady)) return false;
     try {
       await AdMob.prepareRewardVideoAd({ adId: AD_UNITS.rewarded });
       const result = await AdMob.showRewardVideoAd();
@@ -104,6 +141,7 @@ async function bootNative() {
     }
   };
   AdService.showInterstitial = async function () {
+    if (!(await adsReady)) return;
     try {
       await AdMob.prepareInterstitial({ adId: AD_UNITS.interstitial });
       await AdMob.showInterstitial();
@@ -160,6 +198,26 @@ async function bootNative() {
   IAPService.isSubscribed = function (_productId) {
     return Game.state ? isVipActive(Game.state) : false;
   };
+  // Localized prices of the current offering. renderShopPanel (ui.js) calls this again on
+  // each visit while the map is empty, so the guard stops overlapping requests.
+  let storePricesLoading = false;
+  IAPService.loadStorePrices = async function () {
+    if (!revenueCatKey || storePricesLoading) return;
+    storePricesLoading = true;
+    try {
+      const offerings = await Purchases.getOfferings();
+      const prices = {};
+      (offerings.current?.availablePackages || []).forEach(p => { prices[p.product.identifier] = p.product.priceString; });
+      if (Object.keys(prices).length === 0) return; // re-rendering would retry in a loop
+      Game.storePrices = prices;
+      refreshCurrentPanel();
+    } catch (e) {
+      console.warn("Store prices failed", e);
+    } finally {
+      storePricesLoading = false;
+    }
+  };
+  IAPService.loadStorePrices();
 
   // ---- Local notifications: "come back" reminder scheduled on background ----
   try { await LocalNotifications.requestPermissions(); } catch (e) { /* user may decline */ }
