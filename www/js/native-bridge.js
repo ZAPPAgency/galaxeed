@@ -126,8 +126,6 @@ async function bootNative() {
     await adsReady;
     try { await AdMob.requestTrackingAuthorization(); } catch (e) { console.warn("ATT request failed", e); }
   };
-  // Players past the tutorial (endTutorial in ui.js asks the others).
-  if (Game.state.tutorialSeen) AdService.requestTracking();
 
   AdService.showRewarded = async function (_placementId) {
     if (!(await adsReady)) return false;
@@ -220,12 +218,16 @@ async function bootNative() {
   IAPService.loadStorePrices();
 
   // ---- Local notifications: "come back" reminders, scheduled when the app is hidden ----
-  // The permission is asked in context (after the first Big Bang or from the Settings
-  // toggle), never at launch. Its state is cached because the app may be suspended
-  // before an async check on hide completes.
+  // The permission is asked once at launch, then from the Settings toggle. Its state is
+  // cached because the app may be suspended before an async check on hide completes.
   const REMINDER_IDS = [{ id: 1001 }, { id: 1002 }];
   let remindersAllowed = false;
-  try { remindersAllowed = (await LocalNotifications.checkPermissions()).display === "granted"; } catch (e) { /* plugin unavailable */ }
+  let notificationsUndecided = false;
+  try {
+    const { display } = await LocalNotifications.checkPermissions();
+    remindersAllowed = display === "granted";
+    notificationsUndecided = display.startsWith("prompt"); // "prompt" or "prompt-with-rationale"
+  } catch (e) { /* plugin unavailable */ }
   NotificationService.requestPermission = async function () {
     try { remindersAllowed = (await LocalNotifications.requestPermissions()).display === "granted"; }
     catch (e) { console.warn("Notification permission failed", e); }
@@ -234,6 +236,15 @@ async function bootNative() {
   NotificationService.cancelReminders = async function () {
     try { await LocalNotifications.cancel({ notifications: REMINDER_IDS }); } catch (e) { /* none scheduled */ }
   };
+
+  // Launch prompts one after the other: consent form, notifications (until answered once),
+  // then ATT for players past the tutorial (endTutorial in ui.js asks the others).
+  // iOS shows nothing for an ATT request made while another system prompt is open.
+  adsReady.then(async () => {
+    if (notificationsUndecided && Game.state.settings.notifications) await NotificationService.requestPermission();
+    if (Game.state.tutorialSeen) AdService.requestTracking();
+  });
+
   document.addEventListener("visibilitychange", () => {
     // Back in the game, or about to reschedule: drop the pending reminders either way.
     NotificationService.cancelReminders();
