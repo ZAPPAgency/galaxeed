@@ -159,6 +159,8 @@ function defaultState() {
       stardustBoost: false,
       starterPack: false,
       vipLastGemsDay: null,
+      // Store transaction IDs of consumables already credited (onBuyIAP, input.js).
+      grantedTransactions: [],
     },
 
     settings: { sound: true, music: true, notifications: true },
