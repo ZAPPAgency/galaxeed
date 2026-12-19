@@ -66,6 +66,9 @@ async function bootNative() {
   };
 
   await bootGameFromNativeSave();
+  // Android does not fire visibilitychange when the screen locks: without this the music keeps playing.
+  App.addListener("pause", () => Game.onAppPause());
+  App.addListener("resume", () => Game.onAppResume());
   // Native shop: only products with a store price are sold, filled by loadStorePrices() below.
   Game.storePrices = {};
 
