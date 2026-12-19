@@ -1046,11 +1046,33 @@ function onSetIconStyle(style) {
   refreshCurrentPanel();
   saveState(state);
 }
+let purchaseInProgress = false; // a second tap must not open a second store sheet
 async function onBuyIAP(productId) {
+  if (purchaseInProgress) return;
+  purchaseInProgress = true;
+  let res;
+  try {
+    res = await IAPService.purchase(productId);
+  } finally {
+    purchaseInProgress = false;
+  }
+  if (res.pending) {
+    toast("Achat en attente de validation.");
+    return;
+  }
+  if (!res.success) {
+    if (!res.cancelled) toast("Achat impossible, réessaie plus tard.");
+    return;
+  }
   const product = IAP_CATALOG.find((p) => p.id === productId);
-  const res = await IAPService.purchase(productId);
-  if (!res.success) return;
   const state = Game.state;
+  // A store transaction already credited (e.g. delivered again) grants nothing more.
+  const granted = state.iap.grantedTransactions;
+  if (res.transactionId) {
+    if (granted.includes(res.transactionId)) return;
+    granted.push(res.transactionId);
+    if (granted.length > GRANTED_TRANSACTIONS_KEPT) granted.shift();
+  }
   // remove_ads and supernova_monthly are applied by IAPService.purchase (services.js, native-bridge.js).
   switch (productId) {
     case "starter_pack":

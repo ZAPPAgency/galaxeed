@@ -18,6 +18,8 @@ const MANUAL_TAP_RATE_WINDOW_MS = 3000;
 const DRAG_THRESHOLD = 10;
 const BASE_OFFLINE_CAP_H = 8;
 const MAX_OFFLINE_CAP_H = 24;
+// Credited store transactions remembered in the save (onBuyIAP, input.js); only recent ones can come back.
+const GRANTED_TRANSACTIONS_KEPT = 50;
 // "Come back" reminders, counted from the moment the app goes to the background (native-bridge.js).
 const REMINDER_STARDUST_DELAY_MS = 4 * 60 * 60 * 1000;
 const REMINDER_STREAK_DELAY_MS = 20 * 60 * 60 * 1000;

@@ -20,7 +20,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
 import { AdMob, AdmobConsentStatus, AdmobConsentDebugGeography } from "@capacitor-community/admob";
-import { Purchases, LOG_LEVEL } from "@revenuecat/purchases-capacitor";
+import { Purchases, LOG_LEVEL, PURCHASES_ERROR_CODE } from "@revenuecat/purchases-capacitor";
 
 if (!Capacitor || !Capacitor.isNativePlatform || !Capacitor.isNativePlatform()) {
   // Plain browser. The bare imports above only resolve in the Vite build, so the web
@@ -169,18 +169,25 @@ async function bootNative() {
     } catch (e) { console.warn("RevenueCat customer info failed", e); }
   }
 
+  // Google Play identifiers carry the base plan or purchase option after a colon
+  // (supernova_monthly:monthly); IAP_CATALOG uses the bare product ID.
+  const catalogId = (storeIdentifier) => storeIdentifier.split(":")[0];
+
+  // Result shape shared with services.js. transactionId lets onBuyIAP (input.js) credit a
+  // consumable once; pending is an approval still awaited (Ask to Buy, Google delayed payment).
   IAPService.purchase = async function (productId) {
     try {
       const offerings = await Purchases.getOfferings();
-      const pkg = offerings.current?.availablePackages.find(p => p.product.identifier === productId)
-        || offerings.current?.availablePackages.find(p => p.identifier === productId);
+      const pkg = offerings.current?.availablePackages.find(p => catalogId(p.product.identifier) === productId);
       if (!pkg) return { success: false, productId };
-      const { customerInfo } = await Purchases.purchasePackage({ aPackage: pkg });
+      const { customerInfo, transaction } = await Purchases.purchasePackage({ aPackage: pkg });
       applyEntitlements(Game.state, customerInfo);
-      return { success: true, productId };
+      return { success: true, productId, transactionId: transaction?.transactionIdentifier };
     } catch (e) {
-      console.warn("Purchase failed", e);
-      return { success: false, productId };
+      if (e.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR) return { success: false, pending: true, productId };
+      const cancelled = e.userCancelled || e.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
+      if (!cancelled) console.warn("Purchase failed", e);
+      return { success: false, cancelled, productId };
     }
   };
   IAPService.restorePurchases = async function () {
@@ -205,7 +212,7 @@ async function bootNative() {
     try {
       const offerings = await Purchases.getOfferings();
       const prices = {};
-      (offerings.current?.availablePackages || []).forEach(p => { prices[p.product.identifier] = p.product.priceString; });
+      (offerings.current?.availablePackages || []).forEach(p => { prices[catalogId(p.product.identifier)] = p.product.priceString; });
       if (Object.keys(prices).length === 0) return; // re-rendering would retry in a loop
       Game.storePrices = prices;
       refreshCurrentPanel();
