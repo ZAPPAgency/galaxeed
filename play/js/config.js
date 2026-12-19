@@ -34,6 +34,8 @@ const VIP_DAILY_GEMS = 100;
 const AUTO_CLICKER_DURATION_MS = 10 * 60 * 1000;
 const INTERSTITIAL_MIN_GAP_MS = 3 * 60 * 1000;
 const INTERSTITIAL_QUIET_START_MS = 60 * 1000;
+// Wait after a rewarded ad closes without a reward, in case the reward event arrives late (native-bridge.js).
+const REWARDED_DISMISS_GRACE_MS = 1000;
 const MOON_MERGES_TO_CHOOSE_GOD = 4;
 // Flat (not scaled like invokeCost) - a cheap, predictable Gems shortcut to
 // summon a Meteorite instantly. Doesn't touch manualSpawnCount, so using it
