@@ -134,8 +134,12 @@ function bootGame(state) {
   // Gaps under OFFLINE_RESUME_MIN_MS are ignored so the loop's production isn't paid twice.
   const OFFLINE_RESUME_MIN_MS = 10000;
   let resuming = false;
+  // Set from the native App plugin (Game.onAppPause in native-bridge.js). An Android WebView
+  // keeps the page visible and can fire focus while the screen is locked.
+  let nativePaused = false;
   function handleAppResume() {
     if (resuming) return; // visibilitychange and focus can fire back to back
+    if (nativePaused || document.visibilityState === "hidden") return; // e.g. focus behind the lock screen
     resuming = true;
     unmuteAllAudio();
     if (Game.settings.music) MusicService.start();
@@ -164,6 +168,8 @@ function bootGame(state) {
   });
   window.addEventListener("focus", handleAppResume);
   window.addEventListener("pageshow", handleAppResume);
+  Game.onAppPause = () => { nativePaused = true; handleAppHide(); };
+  Game.onAppResume = () => { nativePaused = false; handleAppResume(); };
 
   window.addEventListener("scroll", resetPageScroll, { passive: true });
   document.addEventListener("focusout", resetPageScroll); // keyboard closing
