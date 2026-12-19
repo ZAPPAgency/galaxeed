@@ -19,7 +19,7 @@ import { Preferences } from "@capacitor/preferences";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { SplashScreen } from "@capacitor/splash-screen";
-import { AdMob, AdmobConsentStatus, AdmobConsentDebugGeography } from "@capacitor-community/admob";
+import { AdMob, AdmobConsentStatus, AdmobConsentDebugGeography, RewardAdPluginEvents } from "@capacitor-community/admob";
 import { Purchases, LOG_LEVEL } from "@revenuecat/purchases-capacitor";
 
 if (!Capacitor || !Capacitor.isNativePlatform || !Capacitor.isNativePlatform()) {
@@ -127,16 +127,50 @@ async function bootNative() {
     try { await AdMob.requestTrackingAuthorization(); } catch (e) { console.warn("ATT request failed", e); }
   };
 
+  // showRewardVideoAd() resolves only when the reward is earned: an ad closed early or never
+  // shown is known only from the plugin events. Resolves once, after the ad is closed.
   AdService.showRewarded = async function (_placementId) {
     if (!(await adsReady)) return false;
+    let earned = false;
+    let dismissed = false;
+    let graceTimer = null;
+    let handles = [];
+    let settled = false;
+    let settle;
+    const result = new Promise((resolve) => { settle = resolve; });
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(graceTimer);
+      handles.forEach((h) => h.remove());
+      settle(ok);
+    };
+    const onRewarded = () => {
+      earned = true;
+      if (dismissed) finish(true); // reward reported after the close
+    };
     try {
+      handles = await Promise.all([
+        AdMob.addListener(RewardAdPluginEvents.Rewarded, onRewarded),
+        AdMob.addListener(RewardAdPluginEvents.Dismissed, () => {
+          dismissed = true;
+          // The SDK does not guarantee Rewarded before Dismissed: wait for a late reward.
+          if (earned) finish(true);
+          else graceTimer = setTimeout(() => finish(false), REWARDED_DISMISS_GRACE_MS);
+        }),
+        AdMob.addListener(RewardAdPluginEvents.FailedToShow, () => finish(false)),
+        AdMob.addListener(RewardAdPluginEvents.FailedToLoad, () => finish(false)),
+      ]);
       await AdMob.prepareRewardVideoAd({ adId: AD_UNITS.rewarded });
-      const result = await AdMob.showRewardVideoAd();
-      return !!result; // AdMob resolves showRewardVideoAd's promise once a reward is granted
+      AdMob.showRewardVideoAd().then(onRewarded, (e) => {
+        console.warn("Rewarded ad not shown", e);
+        finish(false);
+      });
     } catch (e) {
       console.warn("Rewarded ad failed", e);
-      return false;
+      finish(false);
     }
+    return result;
   };
   AdService.showInterstitial = async function () {
     if (!(await adsReady)) return;
